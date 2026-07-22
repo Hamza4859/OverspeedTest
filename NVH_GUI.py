@@ -37,7 +37,7 @@ MAX_HIST    = 600
 REFRESH_MS  = 300
 DISP_DS     = 4                 # downsample factor for display
 
-RC = {1:'#2ecc71', 2:'#f1c40f', 3:'#e67e22', 4:'#e74c3c'}
+RC = {1:'#efb4e0', 2:'#f1c40f', 3:'#e67e22', 4:'#e74c3c'}
 RN = {1:'Ramp Up', 2:'OverSpeed', 3:'Short Cct', 4:'FW'}
 
 # Read config

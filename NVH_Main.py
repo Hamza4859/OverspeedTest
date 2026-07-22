@@ -69,9 +69,9 @@ MS_TO_MMS    = 1000.0
 RMS_WIN      = SAMPLE_RATE   # 1-second RMS window
 
 CHANNELS = {
-    'X': {'physical': 'cDAQ9189-2043275Mod5/ai0', 'sensitivity': 10.24},
-    'Y': {'physical': 'cDAQ9189-2043275Mod5/ai1', 'sensitivity': 10.23},
-    'Z': {'physical': 'cDAQ9189-2043275Mod5/ai2', 'sensitivity': 10.31},
+    'X': {'physical': 'cDAQ9189-2043275Mod5/ai0', 'sensitivity': 10.13},
+    'Y': {'physical': 'cDAQ9189-2043275Mod5/ai1', 'sensitivity': 10.27},
+    'Z': {'physical': 'cDAQ9189-2043275Mod5/ai2', 'sensitivity': 10.30},
 }
 
 REGION_NAMES = {
@@ -106,26 +106,30 @@ def _log(msg):
 # REGION DETECTION
 # 1=Ramp Up, 2=OverSpeed, 3=Short Cct, 4=FW
 # ==============================================================================
-def _get_region(rpm, overspeed, wmec_short, wmec_open, prev):
-    tol = overspeed * 0.02   # 2% tolerance
+def _get_region(rpm, overspeed, wmec_open, prev, t_el, overspeed_start_t):
+    tol = overspeed * 0.02   # 2% speed tolerance
 
     if prev in (None, 1):
-        # Ramping up — transition to OverSpeed when we reach overspeed
-        return 2 if rpm >= overspeed - tol else 1
+        # Ramping up — transition to OverSpeed when speed reaches threshold
+        if rpm >= overspeed - tol:
+            return 2, t_el  # Enter Region 2, mark start time as current t_el
+        return 1, None
 
     elif prev == 2:
-        # At OverSpeed — transition to Short Cct when speed drops below wMecShort
-        return 3 if rpm < wmec_short else 2
+        # At OverSpeed — transition to Short Cct after 80 seconds in Region 2
+        if overspeed_start_t is not None and (t_el - overspeed_start_t) >= 80.0:
+            return 3, overspeed_start_t
+        return 2, overspeed_start_t
 
     elif prev == 3:
         # Short Cct — transition to FW when speed drops below wMecOpen
-        return 4 if rpm <= wmec_open else 3
+        return (4, overspeed_start_t) if rpm <= wmec_open else (3, overspeed_start_t)
 
     elif prev == 4:
         # FW — stay until zero
-        return 4
+        return 4, overspeed_start_t
 
-    return 1
+    return 1, None
 
 # ==============================================================================
 # VELOCITY CONVERSION
@@ -414,6 +418,11 @@ def _daq_loop(save_folder):
                 _cur_rpm = 0.0
                 _log('DAQ task running')
 
+                t_el = 0.0
+                prev_reg = 1
+                max_rpm = 0.0
+                overspeed_start_t = None  # Track when Region 2 starts
+
                 n_chunk = 0
                 while _is_running:
                     avail = task.in_stream.avail_samp_per_chan
@@ -430,9 +439,10 @@ def _daq_loop(save_folder):
                     if snap > max_rpm:
                         max_rpm = snap
 
-                    # Region detection
-                    prev_reg = _get_region(snap, overspeed, wmec_short,
-                                           wmec_open, prev_reg)
+                    # Region detection using 80-second timer for OverSpeed phase
+                    prev_reg, overspeed_start_t = _get_region(
+                        snap, overspeed, wmec_open, prev_reg, t_el, overspeed_start_t
+                    )
                     try:
                         _REGION.write_text(
                             f'{prev_reg}|{REGION_NAMES[prev_reg]}')

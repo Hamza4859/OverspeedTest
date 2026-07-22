@@ -14,6 +14,8 @@
 #     wmec_short  = StationGlobals.wMecShort
 # ==============================================================================
 
+#Used to retrieve data from TestStand
+
 from pathlib import Path
 
 _COMM = Path(r'C:\Users\mohammed.albunde\recordings\_nvh_comm')
