@@ -1,94 +1,96 @@
 import tkinter as tk
 import numpy as np
-import matplotlib.pyplot as plt
+import matplotlib
+matplotlib.use("TkAgg")  # force an interactive Tk backend explicitly
+from matplotlib.figure import Figure  # NOT pyplot -> avoids a second,
+                                       # pyplot-managed window fighting with ours
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 
-def plot_linearity_data(teta, tetatics, sample_rate, parent=None, title="Linearity Test: teta and tetatics over time"):
+teta_history = []
+tetatics_history = []
+
+
+def add_linearity_sample(teta_val, tetatics_val):
+    teta_history.append(teta_val)
+    tetatics_history.append(tetatics_val)
+
+
+def clear_linearity_data():
+    teta_history.clear()
+    tetatics_history.clear()
+
+
+def plot_linearity_data(sample_rate=100, title="Linearity Test: teta and tetatics over time"):
     """
-    Plots teta and tetatics against time in a Tkinter window with a dark/black theme.
-    
-    Parameters:
-    - teta (array-like): Actual or target theta values.
-    - tetatics (array-like): Encoder/tick theta values.
-    - sample_rate (float or int): Sampling frequency in Hz (samples per second).
-    - parent (tk.Tk or tk.Toplevel, optional): Parent Tkinter widget. If None, creates a new Toplevel window.
-    - title (str): Window and plot title.
+    Plots teta and tetatics against time in a dark-themed standalone Tkinter window.
+    Owns its own Tk root every call instead of relying on tk._default_root,
+    so state can't leak / get stuck between repeated calls from TestStand.
     """
-    # 1. Convert inputs to numpy arrays for safety
-    teta = np.asarray(teta)
-    tetatics = np.asarray(tetatics)
-    
-    # Ensure equal length for plotting
+    teta = np.asarray(teta_history)
+    tetatics = np.asarray(tetatics_history)
+    clear_linearity_data()
+
     num_samples = min(len(teta), len(tetatics))
+    if num_samples == 0:
+        print("Warning: No data to plot.")
+        return None, None, None
+
     teta = teta[:num_samples]
     tetatics = tetatics[:num_samples]
-    
-    # 2. Calculate time vector (in seconds) based on sample rate
     time_vector = np.arange(num_samples) / float(sample_rate)
-    
-    # 3. Setup Tkinter window
-    if parent is None:
-        win = tk.Toplevel()
-        win.title(title)
-        win.geometry("800x500")
-        win.configure(bg="black")
-    else:
-        win = tk.Frame(parent, bg="black")
-        win.pack(fill=tk.BOTH, expand=True)
 
-    # 4. Create Matplotlib Figure & Axes with black background
-    fig, ax = plt.subplots(figsize=(8, 5), dpi=100)
+    # Always build a fresh, dedicated root for this call. Don't check
+    # tk._default_root -- if a previous call's hidden root was never
+    # destroyed, that check silently skips mainloop() on every call
+    # after the first, which is what causes the "flash and close".
+    root = tk.Tk()
+    root.withdraw()
+
+    win = tk.Toplevel(root)
+    win.title(title)
+    win.geometry("800x500")
+    win.configure(bg="black")
+
+    fig = Figure(figsize=(8, 5), dpi=100)
+    ax = fig.add_subplot(111)
     fig.patch.set_facecolor('#000000')
     ax.set_facecolor('#000000')
-    
-    # Plot curves (Light Red and Light Green continuous lines)
+
     ax.plot(time_vector, teta, label='teta', color='#FF6B6B', linewidth=1.8)
     ax.plot(time_vector, tetatics, label='tetatics', color='#51CF66', linestyle='-', linewidth=1.5)
-    
-    # Graph Formatting for Dark Theme
+
     ax.set_title(title, fontsize=12, fontweight='bold', pad=10, color='#FFFFFF')
     ax.set_xlabel("Time (s)", fontsize=10, color='#FFFF12')
     ax.set_ylabel("Angle / Position", fontsize=10, color='#FFFF12')
-    
-    # White axis ticks and labels
+
     ax.tick_params(colors='#FFFFFF', which='both')
-    
-    # White axis spines (borders)
     for spine in ax.spines.values():
         spine.set_color('#FFFFFF')
-        
-    # Subtle dark grid
+
     ax.grid(True, linestyle=':', alpha=0.4, color='#888888')
-    
-    # Dark styled legend
+
     legend = ax.legend(loc='upper right', frameon=True, facecolor='#1A1A1A', edgecolor='#444444')
     for text in legend.get_texts():
         text.set_color('#FFFFFF')
 
     fig.tight_layout()
 
-    # 5. Embed Figure in Tkinter Canvas
     canvas = FigureCanvasTkAgg(fig, master=win)
     canvas.draw()
     canvas_widget = canvas.get_tk_widget()
     canvas_widget.configure(bg="black", highlightthickness=0)
     canvas_widget.pack(fill=tk.BOTH, expand=True)
-    
-    return win, fig, ax
 
-if __name__ == "__main__":
-    root = tk.Tk()
-    root.withdraw() # Hide root window if running standalone plot
+    # Closing the plot window (or the hidden root) must fully tear the
+    # WHOLE thing down -- root included -- and stop mainloop, so the
+    # next call starts from a clean slate instead of an orphaned root.
+    def _on_close():
+        root.quit()      # stop mainloop
+        root.destroy()   # actually free the Tk interpreter/window
 
-    # Sample Data (100 Hz sampling rate, 5 seconds duration)
-    fs = 100
-    t = np.linspace(0, 5, fs * 5)
-    
-    # Example curves
-    teta_data = np.sin(2 * np.pi * 0.5 * t)
-    tetatics_data = teta_data + np.random.normal(0, 20, len(t))
-
-    # Call the helper function
-    plot_linearity_data(teta=teta_data, tetatics=tetatics_data, sample_rate=fs)
+    win.protocol("WM_DELETE_WINDOW", _on_close)
+    root.protocol("WM_DELETE_WINDOW", _on_close)
 
     root.mainloop()
+
+    return win, fig, ax
